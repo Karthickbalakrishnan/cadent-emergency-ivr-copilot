@@ -4,6 +4,7 @@ from datetime import datetime
 import streamlit as st
 from dotenv import load_dotenv
 from agents import run_support_crew_streaming
+from tools import sync_to_cadent_crm
 
 load_dotenv()
 
@@ -60,6 +61,7 @@ CADENT_UI_CSS = """
         border: 1px solid #CBD5E1 !important;
         background-color: #FFFFFF !important;
         color: #1E293B !important;
+        transition: all 0.15s ease;
     }
     .stButton > button:hover {
         border-color: #E84E0F !important;
@@ -71,6 +73,10 @@ CADENT_UI_CSS = """
         color: #FFFFFF !important;
         border: none !important;
         box-shadow: 0 2px 6px rgba(217, 56, 0, 0.25) !important;
+    }
+    .stButton > button[kind="primary"]:hover {
+        background: linear-gradient(90deg, #B82E00 0%, #D93800 100%) !important;
+        color: #FFFFFF !important;
     }
     .brand-shell {
         background-color: #FFFFFF;
@@ -125,6 +131,7 @@ CADENT_UI_CSS = """
     }
     .status-ok { background-color: #ECFDF5; color: #065F46; border: 1px solid #A7F3D0; }
     .status-err { background-color: #FEF2F2; color: #991B1B; border: 1px solid #FECACA; }
+    .status-warn { background-color: #FFFBEB; color: #92400E; border: 1px solid #FDE68A; }
     .core-digest-card {
         background-color: #F8FAFC;
         border: 1px solid #E2E8F0;
@@ -169,6 +176,14 @@ CADENT_UI_CSS = """
         color: #92400E;
         margin-bottom: 0.55rem;
     }
+    .stTextArea textarea, .stTextInput input {
+        background-color: #FFFFFF !important;
+        border: 1px solid #CBD5E1 !important;
+        border-radius: 8px !important;
+        font-size: 0.95rem !important;
+        color: #0F172A !important;
+    }
+    .stTextArea textarea:focus, .stTextInput input:focus { border-color: #E84E0F !important; }
     .result-header-orange {
         background-color: #FFF7ED;
         border: 1px solid #FED7AA;
@@ -223,6 +238,7 @@ if "ivr_query" not in st.session_state:
 
 
 def extract_sorted_signals(transcript: str) -> dict:
+    """Extracts structured triage signals from the verified transcript without duplicating prose."""
     text = transcript.strip()
     if not text:
         return {"Priority": "Pending", "Location": "—", "Source": "—", "PSR / Risk": "—"}
@@ -267,6 +283,7 @@ def extract_sorted_signals(transcript: str) -> dict:
 
 
 def render_agent_card(slot, variant: str, title: str, badge_text: str, markdown_body: str):
+    """Renders each agent card into a live Streamlit placeholder as soon as its task finishes."""
     header_class = "result-header-orange" if variant == "orange" else "result-header-slate"
     with slot.container():
         st.markdown(
@@ -293,7 +310,7 @@ st.markdown(
                     <div class="cadent-sub">Your Gas Network</div>
                 </div>
             </div>
-            <div class="hotline-badge">
+            <div class="hotline-badge" role="region" aria-label="24/7 Gas Emergency Hotline">
                 📞 Smell Gas? 24/7 National Emergency Line: <strong>0800 111 999</strong>
             </div>
         </div>
@@ -361,13 +378,13 @@ with st.sidebar:
     if SERPER_API_KEY:
         st.markdown('<div class="status-pill status-ok"><span>Serper Key</span><span>● Loaded</span></div>', unsafe_allow_html=True)
     else:
-        st.markdown('<div class="status-pill status-err"><span>Serper Key</span><span>✕ Missing</span></div>', unsafe_allow_html=True)
+        st.markdown('<div class="status-pill status-warn"><span>Serper Key</span><span>● Offline Fallback Ready</span></div>', unsafe_allow_html=True)
 
     st.divider()
     st.markdown("### Extracted Call Signals")
     st.markdown(
         f"""
-        <div class="core-digest-card">
+        <div class="core-digest-card" role="region" aria-label="Extracted Call Signals">
             <div class="core-digest-row"><span class="core-digest-label">Priority:</span> {signals['Priority']}</div>
             <div class="core-digest-row"><span class="core-digest-label">Location:</span> {signals['Location']}</div>
             <div class="core-digest-row"><span class="core-digest-label">Source:</span> {signals['Source']}</div>
@@ -405,8 +422,8 @@ with st.sidebar:
 
 with right_col:
     if run_clicked:
-        if not OPENAI_API_KEY or not SERPER_API_KEY:
-            st.error("Missing API Keys: Set `OPENAI_API_KEY` and `SERPER_API_KEY` in your environment variables.")
+        if not OPENAI_API_KEY:
+            st.error("Missing API Key: Set `OPENAI_API_KEY` in your `.env` or terminal environment variables before running.")
         elif not user_query.strip():
             st.warning("Enter or verify a caller transcript on the left before running.")
         else:
@@ -428,24 +445,42 @@ with right_col:
 
             def on_step1_ui(raw_text: str):
                 st.session_state["last_ans1"] = raw_text
-                render_agent_card(slot_ans1, "orange", "1. ASSISTANT — SAFETY PROTOCOL & INTAKE", "● LIVE", raw_text)
+                render_agent_card(
+                    slot_ans1,
+                    "orange",
+                    "1. ASSISTANT — SAFETY PROTOCOL & INTAKE",
+                    "● LIVE",
+                    raw_text,
+                )
                 slot_ans2.markdown(
-                    '<div class="stream-pending-card">⏳ <strong>2. Web Search Assistant</strong> is searching official Cadent Gas &amp; regional emergency records...</div>',
+                    '<div class="stream-pending-card">⏳ <strong>2. Web Search Assistant</strong> is verifying official Cadent Gas &amp; regional emergency records...</div>',
                     unsafe_allow_html=True,
                 )
                 status_box.write("✅ **Step 1 Complete — Assistant** (streamed to UI)")
 
             def on_step2_ui(raw_text: str):
                 st.session_state["last_ans2"] = raw_text
-                render_agent_card(slot_ans2, "slate", "2. WEB SEARCH ASSISTANT — NETWORK VERIFICATION", "● LIVE", raw_text)
+                render_agent_card(
+                    slot_ans2,
+                    "slate",
+                    "2. WEB SEARCH ASSISTANT — NETWORK VERIFICATION",
+                    "● LIVE",
+                    raw_text,
+                )
                 status_box.write("✅ **Step 2 Complete — Web Search Assistant** (streamed to UI)")
 
             def on_step3_ui():
-                status_box.write("✅ **Step 3 Complete — Entry Agent** (full output saved to `answers.txt`)")
+                status_box.write("✅ **Step 3 Complete — Entry Agent** (full audit saved to `answers.txt`)")
 
             try:
                 crew_result, ans1, ans2 = run_support_crew_streaming(
-                    verified_payload, on_step1_ui, on_step2_ui, on_step3_ui
+                    verified_payload,
+                    signals["Location"],
+                    signals["Priority"],
+                    hitl_approved,
+                    on_step1_ui,
+                    on_step2_ui,
+                    on_step3_ui,
                 )
                 elapsed = (datetime.now() - start_time).total_seconds()
                 status_box.update(
@@ -457,7 +492,7 @@ with right_col:
                 st.session_state["last_ans2"] = ans2
                 st.session_state["last_elapsed"] = elapsed
                 st.session_state["last_hitl_edited"] = is_edited_by_human
-                st.session_state["crm_synced"] = False
+                st.session_state["crm_synced"] = None
                 st.rerun()
             except Exception as e:
                 status_box.update(label="Execution Failed", state="error")
@@ -492,11 +527,24 @@ with right_col:
         with tab_crm:
             with st.container(border=True):
                 crm_ticket_id = st.text_input("CRM Ticket ID:", value="CAD-2026-8841")
-                if st.button("📤 Attach `answers.txt` to CRM Ticket", type="primary"):
-                    st.session_state["crm_synced"] = True
+                if st.button("📤 Dispatch Payload to Cadent CRM", type="primary"):
+                    crm_record = sync_to_cadent_crm(
+                        ticket_id=crm_ticket_id,
+                        audit_payload={
+                            "postcode": signals["Location"],
+                            "priority": signals["Priority"],
+                            "psr_risk": signals["PSR / Risk"],
+                            "hitl_verified": True,
+                            "verified_transcript": user_query.strip(),
+                            "assistant_guidance": st.session_state["last_ans1"],
+                            "network_verification": st.session_state["last_ans2"],
+                        },
+                    )
+                    st.session_state["crm_synced"] = crm_record
 
                 if st.session_state.get("crm_synced"):
-                    st.success(f"✅ `answers.txt` linked to CRM Ticket **{crm_ticket_id}**.")
+                    st.success(f"✅ Queued in Cadent CRM (`crm_dispatch_queue.json`) under Ticket **{crm_ticket_id}**.")
+                    st.json(st.session_state["crm_synced"])
     else:
         with st.container(border=True):
             st.markdown("#### 🛡️ Co-Pilot Output")
