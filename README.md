@@ -1,67 +1,87 @@
 # Cadent Emergency IVR Co-Pilot
 
-[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/) [![Streamlit](https://img.shields.io/badge/Streamlit-UI-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/) [![CrewAI](https://img.shields.io/badge/CrewAI-Multi--Agent-111827)](https://www.crewai.com/) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Streamlit](https://img.shields.io/badge/Streamlit-1.38%2B-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
+[![CrewAI](https://img.shields.io/badge/CrewAI-Multi--Agent-111827)](https://www.crewai.com/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A human-in-the-loop emergency triage application for Cadent Gas call advisers. It verifies caller transcripts, extracts key dispatch signals, retrieves internal safety guidance, checks official network information, and creates an audit record.
+A human-in-the-loop emergency IVR decision-support application for Cadent Gas advisers. The app verifies caller transcripts, extracts dispatch signals, runs a sequential three-agent CrewAI workflow, verifies network guidance through web search, and writes a complete local audit record.
 
 > [!IMPORTANT]
-> This application provides operational decision support and must not replace emergency procedures or a human adviser. In a gas emergency, occupants should leave the property and call the **National Gas Emergency Service on 0800 111 999**.
+> This project is a demonstration and operational decision-support prototype. It does not replace emergency procedures, qualified advisers, or official Cadent systems. If someone smells gas, they should leave the property, avoid ignition sources, and call the National Gas Emergency Service on **0800 111 999** from a safe location.
 
-## Features
+## Key Features
 
-- **Human verification gate** — advisers can correct ASR-recognized postcodes and locations before processing.
-- **Live three-agent workflow** — a CrewAI sequential crew streams its outputs as each stage completes.
-- **Safety protocol retrieval** — a custom tool scores and retrieves relevant internal SOP guidance.
-- **Network verification** — Serper searches for official Cadent and regional emergency guidance.
-- **Call-signal extraction** — identifies priority, location, source, and Priority Services Register risk indicators.
-- **Audit logging** — saves the verified transcript and both assistant responses to `answers.txt`.
-- **Accessible Streamlit interface** — responsive workspace, visible focus states, status indicators, and high-contrast enterprise styling.
-- **CRM hand-off placeholder** — includes a ticket reference field and local attachment workflow. It does not call a real CRM API.
+- **Human verification** — advisers can review and correct ASR text, including postcodes and locations.
+- **Sequential multi-agent workflow** — Assistant, Web Search Assistant, and Entry Agent run with CrewAI in order.
+- **Live Streamlit status** — each agent stage becomes visible as its task completes.
+- **Safety SOP retrieval** — a local custom CrewAI tool ranks three embedded Cadent policy documents.
+- **Official guidance search** — Serper performs a web search for Cadent emergency contact and regional information.
+- **Call-signal extraction** — identifies priority, location, source, and Priority Services Register-style risk indicators.
+- **Audit logging** — saves the complete verified transcript and both agent responses to `answers.txt`.
+- **Accessible interface** — responsive layout, keyboard focus indicators, status signals, high-contrast styling, and labelled controls.
+- **CRM hand-off simulation** — stores a CRM ticket reference in the UI and labels the local log as linked; no CRM API integration is implemented.
 
-## Agent Workflow
+## Architecture
 
 ```text
-Verified caller transcript
-        │
-        ▼
-1. Assistant
-   ├─ Retrieves relevant SOP guidance
-   ├─ Confirms postcode, location, and risk details
-   └─ Produces immediate safety and intake recommendations
-        │
-        ▼
-2. Web Search Assistant
-   └─ Verifies the 0800 111 999 emergency contact and regional guidance
-        │
-        ▼
-3. Entry Agent
-   └─ Writes the verified transcript and agent answers to answers.txt
-        │
-        ▼
-Streamlit output, audit download, and CRM hand-off
+Caller transcript / ASR output
+        |
+        v
+Streamlit human verification gate
+        |
+        v
+[1] Assistant + HybridPolicyRetrieverTool
+        |  - Ranks the local SOP corpus
+        |  - Produces confirmed details and safety steps
+        v
+[2] Web Search Assistant + SerperDevTool
+        |  - Searches for Cadent emergency guidance
+        |  - Verifies the 0800 111 999 contact
+        v
+[3] Entry Agent + WriteEmergencyDispatchLog
+        |
+        v
+Deterministic write to answers.txt
+        |
+        v
+Streamlit results, audit download, and CRM hand-off placeholder
 ```
-
-## Technology
-
-| Component | Purpose |
-|---|---|
-| Python 3.10+ | Application runtime |
-| Streamlit | Adviser-facing interface and live result panels |
-| CrewAI | Sequential multi-agent orchestration |
-| Pydantic | Structured dispatch audit schema |
-| OpenAI API | Language model used by CrewAI agents |
-| Serper / CrewAI Tools | Official web-search verification |
 
 ## Repository Structure
 
 ```text
 .
-├── app.py        # Streamlit UI, Pydantic model, agents, tools, and crew execution
-├── answers.txt   # Most recently generated dispatch/audit record
-├── README.md     # Project documentation
-├── LICENSE       # MIT license
-└── .gitignore    # Python, virtual environment, and Streamlit exclusions
+├── app.py             # Streamlit UI, transcript verification, signal extraction, and crew callbacks
+├── agents.py          # Pydantic audit model and three-agent CrewAI orchestration
+├── tools.py           # SOP corpus, policy retriever, and answers.txt persistence tools
+├── requirements.txt   # Python dependency declarations
+├── answers.txt        # Latest generated dispatch and audit record
+├── .env               # Local environment-key template
+├── .gitignore         # Python and local-development exclusions
+├── LICENSE            # MIT license
+└── README.md          # Project documentation
 ```
+
+## Technology Stack
+
+| Component | Purpose |
+|---|---|
+| Python 3.10+ | Runtime |
+| Streamlit | Adviser-facing interface and live result panels |
+| CrewAI | Sequential multi-agent orchestration |
+| CrewAI Tools | Serper web-search integration |
+| Pydantic | Structured Entry Agent audit response |
+| OpenAI API | `gpt-4o-mini` model used by CrewAI agents |
+| Serper API | Web verification for Cadent and regional guidance |
+| python-dotenv | Local `.env` loading |
+
+## Prerequisites
+
+- Python 3.10 or newer
+- An OpenAI API key
+- A Serper API key
+- Internet access for model and web-search calls
 
 ## Quick Start
 
@@ -72,7 +92,7 @@ git clone https://github.com/Karthickbalakrishnan/cadent-emergency-ivr-copilot.g
 cd cadent-emergency-ivr-copilot
 ```
 
-### 2. Create a virtual environment
+### 2. Create and activate a virtual environment
 
 **macOS / Linux**
 
@@ -81,7 +101,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-**Windows**
+**Windows PowerShell**
 
 ```powershell
 py -m venv .venv
@@ -90,17 +110,21 @@ py -m venv .venv
 
 ### 3. Install dependencies
 
-There is currently no `requirements.txt` or package manifest in the repository. Install the direct imports manually:
-
 ```bash
-pip install streamlit pydantic crewai crewai-tools
+python -m pip install --upgrade pip
+pip install -r requirements.txt
 ```
 
-For reproducible deployments, pin compatible versions before production use.
+### 4. Configure environment variables
 
-### 4. Configure API keys
+Create or update `.env`:
 
-Set the required environment variables:
+```dotenv
+OPENAI_API_KEY=your-openai-api-key
+SERPER_API_KEY=your-serper-api-key
+```
+
+The application also accepts system environment variables:
 
 **macOS / Linux**
 
@@ -116,9 +140,8 @@ $env:OPENAI_API_KEY="your-openai-api-key"
 $env:SERPER_API_KEY="your-serper-api-key"
 ```
 
-Alternatively, configure secrets for Streamlit. Because the application reads only `os.getenv`, secrets must be mapped into environment variables or loaded before `app.py` starts.
-
-Never commit API keys or expose them in the browser.
+> [!WARNING]
+> Never commit real API credentials. The current `.env` file is a placeholder template and should not contain a live key.
 
 ### 5. Run the application
 
@@ -126,20 +149,21 @@ Never commit API keys or expose them in the browser.
 streamlit run app.py
 ```
 
-Open the local URL printed by Streamlit, typically `http://localhost:8501`.
+Open the URL printed by Streamlit, usually `http://localhost:8501`.
 
 ## Using the Application
 
-1. Review or correct the caller transcript in the left-hand workspace.
-2. Confirm that the postcode and location have been verified.
+1. Review or correct the caller transcript in the left-hand panel.
+2. Confirm that the postcode and location details have been verified.
 3. Select **Approve & Run Crew**.
-4. Watch the Assistant and Web Search Assistant outputs stream sequentially.
-5. Download the generated `answers.txt` from the sidebar or review it in the application.
-6. Enter a CRM ticket reference in the CRM tab when preparing an operational hand-off.
+4. Watch the sequential agent cards update in the right-hand panel.
+5. Review the complete audit record in the **answers.txt** tab.
+6. Download `answers.txt` from the sidebar if needed.
+7. Optionally enter a CRM ticket ID in the CRM tab.
 
-The sidebar also contains two sample call feeds:
+Two demonstration call feeds are available in the sidebar:
 
-- Kitchen leak in Birmingham
+- Kitchen smell inside a Birmingham property
 - Street meter smell in Coventry
 
 ## Environment Variables
@@ -147,68 +171,68 @@ The sidebar also contains two sample call feeds:
 | Variable | Required | Purpose |
 |---|---:|---|
 | `OPENAI_API_KEY` | Yes | Runs the CrewAI agents with `gpt-4o-mini` |
-| `SERPER_API_KEY` | Yes | Enables `SerperDevTool` network searches |
+| `SERPER_API_KEY` | Yes | Enables the Serper web-search tool |
 
-The interface shows whether both keys are detected. Execution is blocked until both are available.
+The Streamlit sidebar reports whether both variables are detected. Crew execution is blocked unless both keys are present.
 
 ## Audit Record
 
-Successful execution overwrites `answers.txt` with:
+A successful Entry Agent callback writes the latest record to `answers.txt` with:
 
-- Timestamp and record heading
-- Adviser-verified caller transcript
-- Assistant safety protocol and intake output
-- Web Search Assistant network-verification output
+- Execution timestamp
+- Human-verified caller transcript
+- Assistant safety and intake response
+- Web Search Assistant network-verification response
 
-The file is generated by `WriteEmergencyDispatchLog` and can be downloaded through Streamlit. Its current implementation is suitable for a local demonstration rather than an audited enterprise archive because it uses a single shared file and no append-only retention, encryption, or identity controls.
+The file is overwritten for each run. It is a local demonstration artifact, not a transactional or versioned audit database.
 
-## Safety and Operational Considerations
+## Safety and Operational Notes
 
-- Treat generated responses as draft decision support, not authoritative instructions.
-- Keep a human adviser in the approval workflow.
-- Confirm the caller's full postcode, premises details, occupant risks, and symptoms.
-- Never encourage entry into, or switching at, a potentially hazardous area.
-- Configure and review official safety guidance before operational use.
-- Add legal, accessibility, data-retention, and information-security review for production deployment.
+- Treat all model and search output as draft decision support requiring adviser verification.
+- Do not encourage a caller to enter or remain in a hazardous property.
+- Confirm official local procedures before operational deployment.
+- Use only approved SOP content and authorised data sources.
+- The application is not a substitute for emergency dispatch or real-time incident management systems.
+- Conduct legal, privacy, accessibility, data-retention, and information-security reviews before production use.
 
 ## Current Limitations
 
-- No dependency manifest or lock file is included.
-- No automated test suite or CI workflow is currently present.
-- The CRM tab only records a reference in the UI; it does not integrate with a CRM API.
-- `answers.txt` is overwritten rather than appended or retained as a structured audit database.
-- Search and model responses are nondeterministic and require human verification.
-- Safety guidance is embedded in `app.py` and should be managed by authorized operational owners.
-- Streamlit sessions are in-memory; no persistent call or user-management system is configured.
+- `answers.txt` is overwritten rather than appended or persisted in a database.
+- The CRM integration is UI-only; it does not attach or transmit files.
+- Model and web-search responses are nondeterministic.
+- Search results and safety guidance require human verification.
+- The SOP corpus is embedded in Python rather than managed through a versioned policy system.
+- Streamlit state is in-memory and has no production authentication or role management.
+- No automated test suite or CI workflow is included in the current repository.
+- `.env` must not contain real credentials when committed.
 
-## Development
-
-Suggested checks before extending the project:
+## Development Checks
 
 ```bash
-python -m compileall app.py
+python -m compileall app.py agents.py tools.py
 streamlit run app.py
 ```
 
-Recommended production additions include:
+Before production deployment, consider adding:
 
-- `requirements.txt` or `pyproject.toml`
-- API key and secret-management validation
-- Unit and integration tests
-- CI workflow
-- Structured audit storage
+- A test suite for signal extraction, SOP scoring, crew callbacks, and audit file generation
+- Pinned dependency lock files and isolated deployment environments
+- CI workflows for linting and tests
+- Secret-manager integration
 - Authenticated, role-based access
-- Real CRM integration
-- Versioned SOP and safety-policy management
-- Error handling and provider fallback policies
+- A real CRM or incident-management adapter
+- Append-only audit storage with retention policies
+- Versioned SOP management and approval workflows
+- Provider fallback and resilient error handling
+- Deterministic safety-rule validation outside the language model
 
 ## Contributing
 
 1. Fork the repository.
-2. Create a feature branch.
-3. Make your changes with clear, focused commits.
-4. Test the Streamlit application with both API keys configured.
-5. Open a pull request describing the operational and UI impact.
+2. Create a focused feature branch.
+3. Add or update tests for behavioural changes.
+4. Run the development checks above.
+5. Open a pull request with UI and operational impact described clearly.
 
 ## License
 
@@ -216,4 +240,4 @@ This project is licensed under the [MIT License](LICENSE).
 
 ## Disclaimer
 
-Cadent Emergency IVR Co-Pilot is a demonstration and decision-support prototype. It is not an official Cadent system unless explicitly deployed and approved by the relevant organisation. It must not be relied upon as the sole source of emergency safety instructions.
+Cadent Emergency IVR Co-Pilot is an independent demonstration project unless explicitly approved and deployed by Cadent or an authorised operator. Cadent trademarks and emergency guidance remain subject to their official policies and service updates.
