@@ -6,118 +6,104 @@
 [![Pydantic](https://img.shields.io/badge/Pydantic-v2-E92063?logo=pydantic&logoColor=white)](https://docs.pydantic.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A human-in-the-loop emergency IVR decision-support prototype that helps gas-network advisers review caller transcripts, verify incident details, and stream the output of a three-agent CrewAI workflow through a Streamlit interface.
+An adviser-facing emergency IVR decision-support prototype built with **CrewAI, Pydantic, Streamlit, OpenAI, and Serper**. It lets a human operator verify caller transcripts, run a sequential three-agent investigation, review the generated guidance, and retain a local audit record.
 
 > [!CAUTION]
-> This project is a demonstration only. It is not an approved emergency-dispatch system and must not replace official Cadent procedures, authorised advisers, or the National Gas Emergency Service. If someone smells gas, follow official safety instructions and call **0800 111 999**.
+> **Demonstration project — not an emergency-dispatch system.** This application does not replace Cadent procedures, trained advisers, validated triage rules, or the National Gas Emergency Service. In a real gas emergency, call **0800 111 999** in the United Kingdom.
 
 ## Table of Contents
 
-- [Overview](#overview)
 - [Key Features](#key-features)
 - [How It Works](#how-it-works)
-- [Architecture](#architecture)
 - [Technology Stack](#technology-stack)
+- [Project Structure](#project-structure)
 - [Getting Started](#getting-started)
 - [Configuration](#configuration)
-- [Using the Application](#using-the-application)
+- [Usage](#usage)
 - [Audit and CRM Behaviour](#audit-and-crm-behaviour)
-- [Project Structure](#project-structure)
-- [Safety and Operational Limitations](#safety-and-operational-limitations)
-- [Development Status](#development-status)
+- [Testing](#testing)
+- [Security and Operational Considerations](#security-and-operational-considerations)
+- [Known Limitations](#known-limitations)
 - [Contributing](#contributing)
 - [License](#license)
-- [Disclaimer](#disclaimer)
-
-## Overview
-
-Cadent Emergency IVR Co-Pilot provides an adviser-facing workspace for reviewing ASR or IVR caller transcripts. An adviser can correct locations and postcodes, confirm the details, and start a sequential CrewAI run.
-
-The workflow consists of:
-
-1. **Assistant** — retrieves embedded SOP guidance and prepares safety and intake information.
-2. **Web Search Assistant** — attempts to verify guidance using Serper, with a resilient offline fallback.
-3. **Entry Agent** — creates a Pydantic audit record and writes the complete run to `answers.txt`.
-
-The Streamlit interface also extracts a small set of practical signals, including priority, location, likely source, and vulnerable-caller indicators.
 
 ## Key Features
 
-- Human verification of ASR-derived transcripts before agent execution
-- Editable caller transcript with original-ASR comparison
-- Sequential three-agent CrewAI orchestration
-- Live callback-based updates for agent output
-- Embedded, keyword-based SOP retrieval for offline-first resilience
-- Serper-backed web verification with automatic fallback guidance
-- Pydantic `DispatchAuditRecord` output
-- Thread-safe append operations for local `answers.txt` records
-- Priority, postcode, hazard-source, and PSR/risk signal extraction
-- Built-in Birmingham and Coventry demonstration call feeds
-- Enterprise-styled, responsive Streamlit interface
-- Simulated CRM attachment workflow
+- Human-in-the-loop verification of ASR or IVR caller transcripts
+- Editable postcode and incident details with visible ASR-versus-adviser differences
+- Heuristic extraction of location, priority, gas-source, and vulnerable-caller signals
+- Sequential CrewAI workflow with live progress callbacks
+- Offline-first SOP retrieval using an embedded Cadent-style policy corpus
+- Resilient web verification through Serper with emergency-service fallback guidance
+- Pydantic-based structured dispatch audit output
+- Thread-safe append operations for local `answers.txt` audit logs
+- Downloadable audit records and a placeholder CRM dispatch workflow
+- Two demonstration call scenarios: Birmingham kitchen gas smell and Coventry street-meter smell
+- Accessible, enterprise-styled Streamlit interface
 
 ## How It Works
 
 ```text
-┌─────────────────────────────┐
-│ Caller transcript / ASR     │
-└──────────────┬──────────────┘
-               │
-               ▼
-┌─────────────────────────────┐
-│ Streamlit transcript review │
-│ Adviser correction + approval│
-└──────────────┬──────────────┘
-               │
-               ▼
-┌─────────────────────────────┐
-│ 1. Assistant Agent          │
-│ SOP retrieval and intake    │
-└──────────────┬──────────────┘
-               │
-               ▼
-┌─────────────────────────────┐
-│ 2. Web Search Assistant     │
-│ Serper verification or fallback│
-└──────────────┬──────────────┘
-               │
-               ▼
-┌─────────────────────────────┐
-│ 3. Entry Agent              │
-│ Pydantic audit + answers.txt│
-└──────────────┬──────────────┘
-               │
-               ▼
-┌─────────────────────────────┐
-│ Streamlit results and download│
-└─────────────────────────────┘
+Caller / ASR transcript
+        │
+        ▼
+Streamlit adviser workspace
+ • Verify postcode and location
+ • Review extracted call signals
+ • Approve execution
+        │
+        ▼
+1. Assistant Agent
+ • Retrieve SOP guidance
+ • Prepare safety steps and missing intake fields
+        │
+        ▼
+2. Web Search Assistant
+ • Search Cadent Gas guidance through Serper
+ • Return offline fallback when search or credentials are unavailable
+        │
+        ▼
+3. Entry Agent
+ • Write both agent outputs and the verified transcript to answers.txt
+ • Produce a Pydantic dispatch audit record
+        │
+        ▼
+Streamlit results, audit download, and CRM placeholder
 ```
 
-The UI currently calculates basic call signals with regular expressions and keyword matching. These signals are screening aids; they are not a substitute for trained human triage.
-
-## Architecture
-
-| Module | Responsibility |
-|---|---|
-| `app.py` | Streamlit UI, transcript editing, basic signal extraction, execution callbacks, and CRM placeholder |
-| `agents.py` | Pydantic audit model and sequential CrewAI agent/task orchestration |
-| `tools.py` | Embedded SOP corpus, SOP scoring, resilient web search, and audit persistence |
-| `requirements.txt` | Python dependencies |
-| `.env` | Optional local environment-variable configuration; keep real secrets out of source control |
-| `answers.txt` | Generated audit log; created and appended to at runtime |
+The UI identifies basic signals using regular expressions and keyword matching. These values are informational only and must be reviewed by a trained human operator.
 
 ## Technology Stack
 
 | Component | Purpose |
 |---|---|
-| Python 3.10+ | Runtime |
-| Streamlit | Adviser-facing interface |
-| CrewAI | Sequential multi-agent workflow |
-| CrewAI Tools | Serper web-search integration |
+| Python 3.10+ | Application runtime |
+| Streamlit | Adviser-facing web interface |
+| CrewAI | Sequential multi-agent orchestration |
+| CrewAI Tools | Serper search integration |
 | Pydantic 2 | Structured dispatch audit model |
-| OpenAI API | `gpt-4o-mini` agent model |
-| Serper API | Live web-search verification |
-| python-dotenv | Local environment-variable loading |
+| OpenAI API | Agent language-model provider |
+| Serper API | Optional live web-search verification |
+| python-dotenv | Loading local environment variables |
+
+## Project Structure
+
+```text
+cadent-emergency-ivr-copilot/
+├── app.py             # Streamlit interface, UI state, callbacks, and CRM placeholder
+├── agents.py          # CrewAI agents, tasks, crew, and Pydantic audit model
+├── tools.py           # SOP corpus, search tools, audit logging, and CRM adapter
+├── test_tools.py      # Standalone unit tests for core tool behaviour
+├── requirements.txt   # Python dependencies
+├── .env               # Local environment variables; do not commit real secrets
+├── LICENSE            # MIT License
+└── README.md          # Project documentation
+```
+
+Runtime-generated files:
+
+- `answers.txt` — append-only audit record for completed or safely recovered runs
+- `crm_dispatch_queue.json` — latest locally queued CRM payload
 
 ## Getting Started
 
@@ -125,8 +111,8 @@ The UI currently calculates basic call signals with regular expressions and keyw
 
 - Python 3.10 or newer
 - An OpenAI API key
-- A Serper API key for live web search
-- Internet access for OpenAI and Serper
+- An optional Serper API key for live web search
+- Internet access for OpenAI and, when configured, Serper
 
 ### 1. Clone the repository
 
@@ -135,7 +121,7 @@ git clone https://github.com/Karthickbalakrishnan/cadent-emergency-ivr-copilot.g
 cd cadent-emergency-ivr-copilot
 ```
 
-### 2. Create a virtual environment
+### 2. Create and activate a virtual environment
 
 **macOS / Linux**
 
@@ -158,15 +144,7 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### 4. Run the application
-
-```bash
-streamlit run app.py
-```
-
-Open the local URL shown in the terminal, typically `http://localhost:8501`.
-
-## Configuration
+### 4. Configure credentials
 
 Create a `.env` file in the repository root:
 
@@ -175,7 +153,9 @@ OPENAI_API_KEY=your-openai-api-key
 SERPER_API_KEY=your-serper-api-key
 ```
 
-Or export the variables in your shell:
+`SERPER_API_KEY` is optional. The UI reports live search availability and the web-search tool provides a fallback when the key is missing or search fails.
+
+Alternatively, export the variables in the active shell:
 
 **macOS / Linux**
 
@@ -191,113 +171,121 @@ $env:OPENAI_API_KEY="your-openai-api-key"
 $env:SERPER_API_KEY="your-serper-api-key"
 ```
 
+### 5. Start the application
+
+```bash
+streamlit run app.py
+```
+
+Open the local URL reported by Streamlit, normally `http://localhost:8501`.
+
+## Configuration
+
 | Variable | Required | Purpose |
 |---|---:|---|
-| `OPENAI_API_KEY` | Yes | Authenticates calls made by the CrewAI agents |
-| `SERPER_API_KEY` | Yes for live search | Enables live web-search verification |
+| `OPENAI_API_KEY` | Yes | Required to execute the CrewAI agents |
+| `SERPER_API_KEY` | No | Enables live web-search verification; otherwise an offline fallback is used |
 
 > [!WARNING]
-> Never commit real credentials. Use environment variables or a secret manager in deployed environments.
+> Never commit real API credentials. Use environment variables or a managed secret provider for deployed environments.
 
-The application also requires both keys before it permits the crew to start. The Serper tool contains its own offline fallback, but the UI does not currently bypass the missing-key check.
+## Usage
 
-## Using the Application
+1. Review or replace the default caller transcript in the left panel.
+2. Correct any ASR misheard postcode or location.
+3. Review the extracted priority, location, gas-source, and PSR/risk information.
+4. Check the human-verification confirmation.
+5. Select **Approve & Run Crew**.
+6. Observe live updates from the Assistant and Web Search Assistant.
+7. Review the generated output or open the **answers.txt** tab.
+8. Download the audit log from the sidebar or submit the CRM placeholder payload.
 
-1. Review or correct the caller transcript in the left panel.
-2. Check the extracted priority, location, source, and PSR/risk details.
-3. Confirm the postcode and details using the verification checkbox.
-4. Select **Approve & Run Crew**.
-5. Follow the live status updates while the three agents run.
-6. Review each agent answer in the result panel or the **answers.txt** tab.
-7. Download the generated audit log from the sidebar.
+The sidebar includes:
 
-The sidebar provides two demonstration transcripts:
-
-- Kitchen gas smell in Birmingham
-- Street-meter smell in Coventry
+- **Call 1:** Indoor kitchen leak in Birmingham
+- **Call 2:** Street-meter smell in Coventry
 
 ## Audit and CRM Behaviour
 
 ### Local audit log
 
-A successful run appends a timestamped record to `answers.txt`. The record contains:
+Each successful or safely recovered crew run appends a timestamped record to `answers.txt`, including:
 
 - Execution timestamp
 - Priority level
 - Postcode or area
-- Human verification status
-- Advisor-verified transcript
+- Human-verification status
+- Verified caller transcript
 - Assistant answer
 - Web Search Assistant answer
 
-Each run currently appends to the file. A local file lock protects writes from concurrent threads, but this is not a database-backed or immutable audit store.
+File writes are protected by a process-level `threading.Lock`. This is suitable for local demonstration use, but it is not a durable, immutable, access-controlled audit solution.
 
-### CRM placeholder
+### CRM integration
 
-The CRM tab accepts a ticket ID and displays a simulated success state. It does not currently make an external API call or attach a real file.
+The current CRM experience is a simulation:
 
-A `sync_to_cadent_crm()` function exists in `tools.py` and writes `crm_dispatch_queue.json`, but it is not wired to the Streamlit UI.
+- The Streamlit CRM tab accepts a ticket ID and writes a payload locally through `sync_to_cadent_crm()`.
+- `crm_dispatch_queue.json` stores the latest simulated queue record.
+- No external CRM API call is made.
 
-## Project Structure
+The local implementation should not be treated as a production dispatch integration.
 
-```text
-cadent-emergency-ivr-copilot/
-├── app.py             # Streamlit interface and UI callbacks
-├── agents.py          # CrewAI agents, tasks, crew, and audit model
-├── tools.py           # SOP, web search, and file-audit tools
-├── requirements.txt   # Runtime dependencies
-├── LICENSE            # MIT License
-└── README.md          # Project documentation
+## Testing
+
+Run the included standalone tests:
+
+```bash
+python test_tools.py
 ```
 
-## Safety and Operational Limitations
+The tests cover:
 
-- Model output may be incomplete, outdated, or incorrect and requires human verification.
-- Live search results should not be treated as an approved operating procedure.
-- Embedded SOP text is demonstration content and is not formally governed or version-controlled.
-- The postcode, source, and priority detectors use basic heuristics rather than validated triage rules.
-- The application has no authentication, authorization, or role management.
-- The CRM integration is simulated.
-- `answers.txt` is a local text artifact, not an immutable audit system.
-- Streamlit state is in-memory and session-specific.
-- The repository does not contain a test suite or CI workflow.
-- The implementation is not suitable for operational emergency dispatch without validation and governance.
+- SOP retrieval for an indoor gas smell
+- Offline fallback when the Serper key is absent
+- Full audit-record persistence
 
-## Development Status
+For pytest-based execution:
 
-The repository is a functional local prototype, but several areas need work before production use:
+```bash
+pytest test_tools.py
+```
 
-- Align the `app.py` crew call with the full `run_support_crew_streaming()` signature
-- Add unit and integration tests
-- Pin dependencies in a lock file
-- Add CI for linting, tests, and startup checks
-- Use a secret manager for credentials
-- Implement authentication and role-based access
-- Replace regex triage with reviewed, deterministic safety rules
-- Add approved SOP versioning and policy governance
-- Integrate an external CRM or incident-management API
-- Add durable, append-only, access-controlled audit storage
-- Define data retention, privacy, and incident-response procedures
-- Add provider retries and observable error telemetry
+## Security and Operational Considerations
 
-The repository also retains a possible runtime call mismatch: `agents.py` currently expects postcode, priority, HITL, and callback parameters, while `app.py` passes fewer arguments. This must be reconciled before the crew can execute consistently.
+- Keep API credentials outside source control.
+- The application has no authentication or role-based access control.
+- Streamlit session state is in memory and session-specific.
+- Audit logs contain caller information and may require retention, encryption, masking, or deletion controls.
+- Live search output is not an approved operating procedure.
+- The embedded SOP text is demonstration content and is not formally versioned or governed.
+- The CRM adapter is a local prototype, not a Cadent system integration.
+- Provider calls can incur API costs and may return incomplete or incorrect output.
+- No analytics, telemetry, retry policy, or incident-monitoring system is included.
+
+## Known Limitations
+
+- Priority and location extraction use simple regular expressions and keyword lists.
+- The repository is missing a production test suite and CI workflow.
+- Dependencies use minimum-version constraints rather than a lock file.
+- The UI may require both OpenAI and Serper credentials even though Serper has an offline fallback.
+- `answers.txt` and `crm_dispatch_queue.json` are local text and JSON files.
+- The Pydantic audit model is not currently used as a database or external event schema.
+- The prototype has not been operationally assessed, safety-assessed, or formally approved.
+
+Before production use, add validated triage rules, approved SOP governance, authentication, secure audit storage, CRM integration, observability, data-retention controls, testing, and appropriate safety sign-off.
 
 ## Contributing
 
-Contributions are welcome for documentation, tests, UI improvements, reliability, and production-readiness work.
-
 1. Fork the repository.
-2. Create a feature branch.
-3. Add tests for new behavior.
-4. Run syntax and startup checks.
-5. Open a pull request that describes operational and security implications.
+2. Create a descriptive feature branch.
+3. Follow the existing Python and Streamlit conventions.
+4. Add tests for retrieval, agent callbacks, persistence, or UI behaviour.
+5. Run syntax and startup checks before submitting a pull request.
+6. Document safety, privacy, and operational implications for any production-readiness change.
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE).
+Licensed under the [MIT License](LICENSE).
 
-Copyright (c) 2026 Karthick Balakrishnan
-
-## Disclaimer
-
-Cadent Emergency IVR Co-Pilot is an independent prototype unless formally approved and deployed by Cadent or an authorised operator. Cadent, trademarks, and emergency guidance remain the property of their respective owners. No affiliation or endorsement is implied.
+Copyright (c) 2026 Karthick Balakrishnan.
