@@ -1,9 +1,13 @@
 import os
 import re
 import json
+import threading
 from datetime import datetime
 from crewai.tools import tool
 from crewai_tools import SerperDevTool
+
+# Thread lock prevents concurrent advisors from corrupting answers.txt
+FILE_WRITE_LOCK = threading.Lock()
 
 # ---------------------------------------------------------
 # Internal Cadent Gas Policy Corpus (Offline-First Resilience)
@@ -63,7 +67,7 @@ def save_full_dispatch_record(
     priority_level: str = "P1 — Indoor Hazard",
     hitl_verified: bool = True,
 ) -> str:
-    """Deterministically writes the complete, untruncated outputs to answers.txt."""
+    """Thread-safely appends the complete, untruncated outputs to answers.txt."""
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     log_entry = (
         f"====================================================================\n"
@@ -82,26 +86,25 @@ def save_full_dispatch_record(
         f"[2. WEB SEARCH ASSISTANT ANSWER — NETWORK VERIFICATION]\n"
         f"--------------------------------------------------------------------\n"
         f"{web_search_answer.strip()}\n"
-        f"====================================================================\n"
+        f"====================================================================\n\n"
     )
-    with open("answers.txt", "w", encoding="utf-8") as f:
-        f.write(log_entry)
-    return "Successfully saved full untruncated transcript and both agent answers to answers.txt"
+    with FILE_WRITE_LOCK:
+        with open("answers.txt", "a", encoding="utf-8") as f:
+            f.write(log_entry)
+    return "Successfully appended full untruncated transcript and both agent answers to answers.txt"
 
 
 def sync_to_cadent_crm(ticket_id: str, audit_payload: dict) -> dict:
-    """
-    Production-ready CRM Integration Adapter Interface.
-    Persists structured dispatch payloads to `crm_dispatch_queue.json` (mocking SAP/Salesforce webhook).
-    """
+    """Thread-safe CRM dispatch adapter writing structured payloads to crm_dispatch_queue.json."""
     record = {
         "crm_ticket_id": ticket_id,
         "synced_at": datetime.now().isoformat(),
         "status": "DISPATCH_QUEUED",
         "payload": audit_payload,
     }
-    with open("crm_dispatch_queue.json", "w", encoding="utf-8") as f:
-        json.dump(record, f, indent=2)
+    with FILE_WRITE_LOCK:
+        with open("crm_dispatch_queue.json", "w", encoding="utf-8") as f:
+            json.dump(record, f, indent=2)
     return record
 
 
@@ -123,10 +126,7 @@ def search_cadent_sop(query: str) -> str:
 
 @tool("ResilientWebSearchTool")
 def resilient_cadent_web_search(search_query: str) -> str:
-    """
-    Queries SerperDevTool for live Cadent Gas emergency advisories with fault-tolerant
-    try-except fallback so emergency calls never fail due to API rate limits or network outages.
-    """
+    """Queries SerperDevTool with fault-tolerant try-except fallback."""
     if not os.getenv("SERPER_API_KEY"):
         return (
             "[OFFLINE FALLBACK — SERPER_API_KEY NOT CONFIGURED]\n"
@@ -141,7 +141,7 @@ def resilient_cadent_web_search(search_query: str) -> str:
     except Exception as exc:
         return (
             f"[LIVE SEARCH DEGRADED — FALLBACK PROTOCOL ACTIVE ({type(exc).__name__})]\n"
-            "Live web lookup encountered an API limit/timeout. Verified offline Cadent emergency guidance:\n"
+            "Verified offline Cadent emergency guidance:\n"
             "- Call National Gas Emergency Service immediately on 0800 111 999 (24/7 free).\n"
             "- Keep doors/windows open, turn off ECV if safe, and await Cadent Gas field engineer."
         )
@@ -149,10 +149,7 @@ def resilient_cadent_web_search(search_query: str) -> str:
 
 @tool("WriteEmergencyDispatchLog")
 def write_emergency_dispatch_log(confirmation_note: str) -> str:
-    """
-    Persists the complete, untruncated caller transcript, Assistant answer,
-    and Web Search Assistant answer from the run buffer into answers.txt.
-    """
+    """Persists the complete, untruncated run buffer into answers.txt."""
     return save_full_dispatch_record(
         query=LATEST_RUN_BUFFER["query"],
         assistant_answer=LATEST_RUN_BUFFER["assistant_answer"],
