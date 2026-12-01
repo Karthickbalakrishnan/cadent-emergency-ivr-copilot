@@ -1,3 +1,4 @@
+import os
 from datetime import datetime
 from pydantic import BaseModel, Field
 from crewai import Agent, Task, Crew, Process
@@ -12,9 +13,9 @@ from tools import (
 
 class DispatchAuditRecord(BaseModel):
     ticket_id: str = Field(..., description="Cadent emergency CRM reference ticket ID")
-    timestamp: str = Field(..., description="ISO-8601 UTC/local timestamp of dispatch audit")
+    timestamp: str = Field(..., description="Timestamp of dispatch audit")
     postcode: str = Field(..., description="Advisor-verified UK postcode or locality")
-    priority_level: str = Field(..., description="Triage severity classification (e.g., P1 — Indoor Hazard)")
+    priority_level: str = Field(..., description="Triage severity classification")
     hitl_verified: bool = Field(..., description="Whether a human advisor verified the transcript")
     query: str = Field(..., description="Advisor-verified caller transcript or query")
     file_saved: bool = Field(..., description="True once answers.txt is written")
@@ -32,8 +33,11 @@ def run_support_crew_streaming(
 ):
     """
     Executes the 3-agent sequential CrewAI pipeline with progressive UI callbacks,
-    fault-tolerant web search fallback, and complete auditor-grade Pydantic logging.
+    try-except fault tolerance, and complete auditor-grade Pydantic logging.
     """
+    if not os.getenv("OPENAI_API_KEY"):
+        raise EnvironmentError("OPENAI_API_KEY is missing. Set it in your .env or terminal environment.")
+
     fast_llm = "gpt-4o-mini"
     now_iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -56,7 +60,7 @@ def run_support_crew_streaming(
         allow_delegation=False,
     )
 
-    # Agent 2: Web Search Assistant (Uses try-except protected ResilientWebSearchTool)
+    # Agent 2: Web Search Assistant
     web_search_agent = Agent(
         role="Web Search Assistant",
         goal="Verify official Cadent Gas emergency contacts and live regional guidance with offline resilience.",
@@ -144,5 +148,27 @@ def run_support_crew_streaming(
         verbose=False,
     )
 
-    result = support_crew.kickoff()
-    return result, LATEST_RUN_BUFFER["assistant_answer"], LATEST_RUN_BUFFER["web_search_answer"]
+    try:
+        result = support_crew.kickoff()
+        return result, LATEST_RUN_BUFFER["assistant_answer"], LATEST_RUN_BUFFER["web_search_answer"]
+    except Exception as exc:
+        fallback_ans1 = LATEST_RUN_BUFFER["assistant_answer"] or (
+            "**Immediate Safety Steps (Offline Emergency Fallback):**\n"
+            "1. Open all doors and windows immediately.\n"
+            "2. Turn off gas at the Emergency Control Valve (ECV) unless in a cellar.\n"
+            "3. Do NOT use electrical switches, matches, or naked flames.\n"
+            "4. Evacuate property and call 0800 111 999."
+        )
+        fallback_ans2 = LATEST_RUN_BUFFER["web_search_answer"] or (
+            f"Live verification interrupted ({type(exc).__name__}). "
+            "National Gas Emergency Service 24/7 line: 0800 111 999."
+        )
+        save_full_dispatch_record(
+            query=verified_query,
+            assistant_answer=fallback_ans1,
+            web_search_answer=fallback_ans2,
+            postcode=postcode,
+            priority_level=priority_level,
+            hitl_verified=hitl_verified,
+        )
+        raise RuntimeError(f"Crew pipeline failed safely (fallback logged to answers.txt): {exc}") from exc
