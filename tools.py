@@ -6,7 +6,7 @@ from datetime import datetime
 from crewai.tools import tool
 from crewai_tools import SerperDevTool
 
-# Thread lock prevents concurrent advisors from corrupting answers.txt
+# Thread lock prevents concurrent advisors from corrupting answers.txt or CRM queue
 FILE_WRITE_LOCK = threading.Lock()
 
 # ---------------------------------------------------------
@@ -20,9 +20,10 @@ CADENT_SOP_DOCUMENTS = [
         "content": (
             "1. Open all doors and windows immediately to ventilate the property.\n"
             "2. Turn off the gas supply at the Emergency Control Valve (ECV) next to the gas meter, "
-            "UNLESS the meter is in a basement or cellar.\n"
-            "3. Do NOT operate electrical switches, smoke, or use naked flames.\n"
-            "4. Evacuate all occupants immediately and wait outside in fresh air."
+            "UNLESS the meter is in a basement or cellar (never enter a gas-filled cellar).\n"
+            "3. Do NOT operate electrical switches (lights, extractor fans, doorbells, phones inside).\n"
+            "4. Do NOT smoke, light matches, or use any naked flames.\n"
+            "5. Evacuate all occupants immediately and wait outside in fresh air."
         ),
     },
     {
@@ -31,10 +32,10 @@ CADENT_SOP_DOCUMENTS = [
         "keywords": ["address", "postcode", "elderly", "mother", "child", "vulnerable", "medical", "location"],
         "content": (
             "Confirm these dispatch fields (only ask for what is missing):\n"
-            "- Full UK Postcode & House/Flat Number\n"
-            "- Exact location of smell (indoors, meter box, street)\n"
-            "- Medical symptoms check (headaches, dizziness, nausea)\n"
-            "- Priority Services Register (PSR) flags (elderly, infants, medical needs)"
+            "- Full UK Postcode & House/Flat Number (e.g., B15, CV1, LE1)\n"
+            "- Exact location of smell (indoors, meter box, front garden, or street)\n"
+            "- Medical symptoms check (headaches, dizziness, nausea indicating exposure)\n"
+            "- Priority Services Register (PSR) flags (elderly residents, young children, medical needs)"
         ),
     },
     {
@@ -43,12 +44,13 @@ CADENT_SOP_DOCUMENTS = [
         "keywords": ["number", "phone", "call", "0800", "engineer", "dispatch", "cadent", "emergency"],
         "content": (
             "National Gas Emergency Service 24/7 Free Phone: 0800 111 999.\n"
-            "Cadent Gas serves 11 million homes across North West, West Midlands, East Midlands, "
-            "South Yorkshire, East of England, and North London."
+            "Cadent Gas maintains 82,000 miles of gas pipes serving 11 million homes and businesses across "
+            "North West, West Midlands, East Midlands, South Yorkshire, East of England, and North London."
         ),
     },
 ]
 
+# Shared run buffer prevents LLM tool-argument truncation in answers.txt
 LATEST_RUN_BUFFER = {
     "query": "",
     "postcode": "Pending",
@@ -126,7 +128,7 @@ def search_cadent_sop(query: str) -> str:
 
 @tool("ResilientWebSearchTool")
 def resilient_cadent_web_search(search_query: str) -> str:
-    """Queries SerperDevTool with fault-tolerant try-except fallback."""
+    """Queries SerperDevTool with fault-tolerant try-except offline fallback."""
     if not os.getenv("SERPER_API_KEY"):
         return (
             "[OFFLINE FALLBACK — SERPER_API_KEY NOT CONFIGURED]\n"
