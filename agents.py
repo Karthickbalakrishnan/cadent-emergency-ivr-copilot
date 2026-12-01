@@ -1,30 +1,46 @@
+from datetime import datetime
 from pydantic import BaseModel, Field
 from crewai import Agent, Task, Crew, Process
-from crewai_tools import SerperDevTool
 from tools import (
     LATEST_RUN_BUFFER,
     search_cadent_sop,
+    resilient_cadent_web_search,
     write_emergency_dispatch_log,
     save_full_dispatch_record,
 )
 
 
 class DispatchAuditRecord(BaseModel):
+    ticket_id: str = Field(..., description="Cadent emergency CRM reference ticket ID")
+    timestamp: str = Field(..., description="ISO-8601 UTC/local timestamp of dispatch audit")
+    postcode: str = Field(..., description="Advisor-verified UK postcode or locality")
+    priority_level: str = Field(..., description="Triage severity classification (e.g., P1 — Indoor Hazard)")
+    hitl_verified: bool = Field(..., description="Whether a human advisor verified the transcript")
     query: str = Field(..., description="Advisor-verified caller transcript or query")
     file_saved: bool = Field(..., description="True once answers.txt is written")
-    confirmation_message: str = Field(..., description="Concise confirmation of dispatch log")
+    confirmation_message: str = Field(..., description="Concise confirmation of dispatch audit log")
 
 
-def run_support_crew_streaming(verified_query: str, on_step1_ui, on_step2_ui, on_step3_ui):
+def run_support_crew_streaming(
+    verified_query: str,
+    postcode: str,
+    priority_level: str,
+    hitl_verified: bool,
+    on_step1_ui,
+    on_step2_ui,
+    on_step3_ui,
+):
     """
-    Executes the 3-agent sequential CrewAI pipeline with progressive callbacks
-    and zero-truncation file persistence.
+    Executes the 3-agent sequential CrewAI pipeline with progressive UI callbacks,
+    fault-tolerant web search fallback, and complete auditor-grade Pydantic logging.
     """
     fast_llm = "gpt-4o-mini"
-    web_search_tool = SerperDevTool(n_results=3)
+    now_iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-    # Reset buffer for this run
     LATEST_RUN_BUFFER["query"] = verified_query
+    LATEST_RUN_BUFFER["postcode"] = postcode
+    LATEST_RUN_BUFFER["priority_level"] = priority_level
+    LATEST_RUN_BUFFER["hitl_verified"] = hitl_verified
     LATEST_RUN_BUFFER["assistant_answer"] = ""
     LATEST_RUN_BUFFER["web_search_answer"] = ""
 
@@ -40,12 +56,12 @@ def run_support_crew_streaming(verified_query: str, on_step1_ui, on_step2_ui, on
         allow_delegation=False,
     )
 
-    # Agent 2: Web Search Assistant
+    # Agent 2: Web Search Assistant (Uses try-except protected ResilientWebSearchTool)
     web_search_agent = Agent(
         role="Web Search Assistant",
-        goal="Search the web once for official Cadent Gas emergency contacts and live regional guidance.",
+        goal="Verify official Cadent Gas emergency contacts and live regional guidance with offline resilience.",
         backstory="Gas Network Operations Analyst providing concise, verified web guidance.",
-        tools=[web_search_tool],
+        tools=[resilient_cadent_web_search],
         llm=fast_llm,
         max_iter=3,
         verbose=False,
@@ -55,8 +71,8 @@ def run_support_crew_streaming(verified_query: str, on_step1_ui, on_step2_ui, on
     # Agent 3: Entry Agent
     entry_agent = Agent(
         role="Entry Agent",
-        goal="Save the complete verified caller query, Assistant answer, and Web Search answer into answers.txt.",
-        backstory="Emergency Dispatch Records Officer ensuring complete audit logging in answers.txt.",
+        goal="Save the complete verified caller query, metadata, and both agent answers into answers.txt.",
+        backstory="Emergency Dispatch Records Officer ensuring full audit compliance in answers.txt.",
         tools=[write_emergency_dispatch_log],
         llm=fast_llm,
         max_iter=2,
@@ -75,19 +91,21 @@ def run_support_crew_streaming(verified_query: str, on_step1_ui, on_step2_ui, on
         on_step2_ui(raw_text)
 
     def handle_task3_complete(task_output):
-        # Guarantee full untruncated write even if LLM tool args were brief
         save_full_dispatch_record(
             query=LATEST_RUN_BUFFER["query"],
             assistant_answer=LATEST_RUN_BUFFER["assistant_answer"],
             web_search_answer=LATEST_RUN_BUFFER["web_search_answer"],
+            postcode=LATEST_RUN_BUFFER["postcode"],
+            priority_level=LATEST_RUN_BUFFER["priority_level"],
+            hitl_verified=LATEST_RUN_BUFFER["hitl_verified"],
         )
         on_step3_ui()
 
     task_direct_answer = Task(
         description=(
-            f"Verified transcript: '{verified_query}'\n"
+            f"Verified transcript: '{verified_query}' (Postcode: {postcode}, Priority: {priority_level})\n"
             f"1. Call `HybridPolicyRetrieverTool` once.\n"
-            f"2. Write 3 complete, well-structured sections (do not cut off mid-sentence):\n"
+            f"2. Write 3 complete, well-structured sections (never truncate mid-sentence):\n"
             f"   - **Confirmed Details:** Postcode/Area, Smell Location, PSR/Risk\n"
             f"   - **Immediate Safety Steps:** Complete numbered steps to relay now\n"
             f"   - **Missing Details to Ask:** Only fields not yet stated"
@@ -99,8 +117,8 @@ def run_support_crew_streaming(verified_query: str, on_step1_ui, on_step2_ui, on
 
     task_web_answer = Task(
         description=(
-            f"Run ONE web search for Cadent Gas emergency 0800 111 999 and regional advice for: '{verified_query}'.\n"
-            f"Provide complete, clear sentences summarizing official contacts and regional guidance."
+            f"Call `ResilientWebSearchTool` once for Cadent Gas emergency 0800 111 999 and regional advice for: '{verified_query}'.\n"
+            f"Summarize verified contacts and regional guidance in complete sentences."
         ),
         expected_output="Complete verified Cadent Gas contact and regional guidance.",
         agent=web_search_agent,
@@ -109,10 +127,10 @@ def run_support_crew_streaming(verified_query: str, on_step1_ui, on_step2_ui, on
 
     task_log_and_return = Task(
         description=(
-            f"Call `WriteEmergencyDispatchLog` with confirmation_note='Dispatch audit verified for {verified_query}', "
-            f"then return the structured confirmation."
+            f"Call `WriteEmergencyDispatchLog` with confirmation_note='Audit logged at {now_iso} for {postcode}', "
+            f"then return the structured DispatchAuditRecord."
         ),
-        expected_output="Structured confirmation that answers.txt has been saved.",
+        expected_output="Structured DispatchAuditRecord confirming answers.txt has been saved.",
         agent=entry_agent,
         context=[task_direct_answer, task_web_answer],
         output_pydantic=DispatchAuditRecord,
