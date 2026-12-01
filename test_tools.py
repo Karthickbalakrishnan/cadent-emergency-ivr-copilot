@@ -15,7 +15,7 @@ def test_search_cadent_sop_matches_indoor_gas_leak():
     assert "0800 111 999" in result, "Expected national emergency number in SOP output"
 
 
-def test_resilient_web_search_offline_fallback(monkeypatch=None):
+def test_resilient_web_search_offline_fallback():
     """Verify ResilientWebSearchTool degrades gracefully when SERPER_API_KEY is missing."""
     original_key = os.environ.pop("SERPER_API_KEY", None)
     try:
